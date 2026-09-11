@@ -1,13 +1,13 @@
 # BitWitness
 
-**Digital Forensics & Static Malware Analysis Framework — v4.0**
+**Digital Forensics, Static Malware Analysis & Behavioral Micro-Sandbox Framework — v4.1**
 
-BitWitness is a Python-based digital forensics tool for file integrity verification, binary header analysis, static malware analysis, Windows system forensics, and threat detection. It ships with:
+BitWitness is a Python-based digital forensics and malware triage framework for file integrity verification, binary header analysis, static malware analysis, Windows system forensics, behavioral CPU emulation, and threat detection. It ships with:
 
 - **CLI** — rich terminal interface with animated output, color-coded results, and risk scoring
 - **Desktop GUI** — modern dark-theme app built with CustomTkinter (`gui_app.py`)
 
-Inspired by **PEStudio**, **Autopsy**, **YARA**, **Process Explorer**, and **CFF Explorer**.
+Inspired by **PEStudio**, **Autopsy**, **YARA**, **Speakeasy**, **Process Explorer**, and **CFF Explorer**.
 
 ---
 
@@ -23,10 +23,12 @@ Inspired by **PEStudio**, **Autopsy**, **YARA**, **Process Explorer**, and **CFF
 | **Forensic Imaging** | Bit-for-bit file copy with progress bar and integrity check |
 | **Metadata Extraction** | Timestamps, permissions, EXIF data (GPS, camera), PE version info |
 
-### Static Malware Analysis
+### Malware Analysis & Behavioral Emulation
 | Module | Description |
 |--------|-------------|
 | **PE Static Analysis** | Headers, sections, entropy, imports, exports, overlay detection |
+| **Micro-Sandbox Emulation** | Safe in-memory x86/x64 CPU emulation (Speakeasy) — intercepts API calls (Injection, Persistence, C2), unpacks encrypted payloads |
+| **MITRE ATT&CK Mapping** | Automated mapping of intercepted APIs and indicators to MITRE ATT&CK techniques |
 | **Import Hash (Imphash)** | Malware family correlation via import table fingerprinting |
 | **Resource Extraction** | Embedded resources — flags embedded PEs |
 | **Digital Signature** | Authenticode signature presence check |
@@ -50,8 +52,8 @@ Inspired by **PEStudio**, **Autopsy**, **YARA**, **Process Explorer**, and **CFF
 ### Reporting
 | Format | Description |
 |--------|-------------|
-| **PDF** | Professional forensic PDF (fpdf2) |
-| **HTML** | Self-contained dark-themed HTML report |
+| **PDF** | Professional forensic PDF (fpdf2) with emulation timeline |
+| **HTML** | Self-contained dark-themed HTML report with MITRE matrix |
 | **JSON** | Structured export for automation / SIEM |
 | **Risk Score** | 0–100 weighted risk score with color-coded verdict |
 
@@ -107,21 +109,22 @@ python gui_app.py
 │   [5]  Metadata Extraction       timestamps+EXIF+properties  │
 │                                                              │
 │  ─── MALWARE ANALYSIS ───                                    │
-│   [6]  Full Malware Analysis     PE+strings+YARA+VT          │
+│   [6]  Full Malware Analysis     PE+strings+YARA+VT+Emu      │
 │   [7]  PE Static Analysis        headers+imports+overlay     │
 │   [8]  Strings Extraction        ASCII/Unicode strings       │
 │   [9]  YARA Scan                 rule-based malware detect   │
 │   [10] VirusTotal Lookup         hash-based VT check         │
+│   [11] Micro-Sandbox Emulation   safe memory CPU emulation   │
 │                                                              │
 │  ─── REPORTING ───                                           │
-│   [11] Generate Report           HTML/JSON/PDF export        │
+│   [12] Generate Report           HTML/JSON/PDF export        │
 │                                                              │
 │  ─── WINDOWS FORENSICS ───                                   │
-│   [12] ADS Scanner               hidden NTFS streams         │
-│   [13] Process Analyzer          running process audit       │
-│   [14] Network Inspector         active connections+PIDs     │
-│   [15] Signature Verifier        Authenticode check          │
-│   [16] Event Log Reader          security/system events      │
+│   [13] ADS Scanner               hidden NTFS streams         │
+│   [14] Process Analyzer          running process audit       │
+│   [15] Network Inspector         active connections+PIDs     │
+│   [16] Signature Verifier        Authenticode check          │
+│   [17] Event Log Reader          security/system events      │
 │                                                              │
 │   [0]  Exit                                                  │
 +──────────────────────────────────────────────────────────────+
@@ -168,6 +171,7 @@ BitWitness/
 │   ├── strings_extractor.py   # ASCII/Unicode string extraction
 │   ├── vt_lookup.py           # VirusTotal API v3 hash lookup
 │   ├── yara_scanner.py        # YARA scanning (17 built-in rules)
+│   ├── emulator.py            # Behavioral CPU emulation & micro-sandbox (Speakeasy)
 │   ├── report_generator.py    # PDF/HTML/JSON reports + risk scoring
 │   ├── ads_scanner.py         # NTFS ADS scanner (WinAPI)
 │   ├── process_analyzer.py    # Process audit (WinAPI)

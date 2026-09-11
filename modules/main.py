@@ -36,6 +36,7 @@ from sig_verifier import verify_signature, SIG_VERIFIER_AVAILABLE
 from eventlog_reader import (read_event_log, read_forensic_events,
                              get_log_summary, EVENTLOG_AVAILABLE,
                              FORENSIC_EVENT_IDS)
+from emulator import emulate_binary, SPEAKEASY_AVAILABLE
 
 
 # ══════════════════════════════════════════════════════════════
@@ -301,16 +302,17 @@ def show_menu():
   {C.BOLD}{C.WHT}│{C.RST}   {C.VIOLET}[8]{C.RST}   {C.WHT}Strings Extraction{C.RST}       {C.DIM}ASCII/Unicode strings{C.RST}      {C.BOLD}{C.WHT}│{C.RST}
   {C.BOLD}{C.WHT}│{C.RST}   {C.PINK}[9]{C.RST}   {C.WHT}YARA Scan{C.RST}                {C.DIM}rule-based malware detect{C.RST}  {C.BOLD}{C.WHT}│{C.RST}
   {C.BOLD}{C.WHT}│{C.RST}   {C.LIME}[10]{C.RST}  {C.WHT}VirusTotal Lookup{C.RST}        {C.DIM}hash-based VT check{C.RST}        {C.BOLD}{C.WHT}│{C.RST}
+  {C.BOLD}{C.WHT}│{C.RST}   {C.ORANGE}[11]{C.RST}  {C.WHT}Micro-Sandbox Emulation{C.RST} {C.DIM}safe memory CPU emulation{C.RST}   {C.BOLD}{C.WHT}│{C.RST}
   {C.BOLD}{C.WHT}│{C.RST}                                                              {C.BOLD}{C.WHT}│{C.RST}
   {C.BOLD}{C.WHT}│{C.RST}  {C.DIM}─── REPORTING ───{C.RST}                                           {C.BOLD}{C.WHT}│{C.RST}
-  {C.BOLD}{C.WHT}│{C.RST}   {C.GOLD}[11]{C.RST}  {C.WHT}Generate Report{C.RST}          {C.DIM}HTML/JSON/PDF export{C.RST}       {C.BOLD}{C.WHT}│{C.RST}
+  {C.BOLD}{C.WHT}│{C.RST}   {C.GOLD}[12]{C.RST}  {C.WHT}Generate Report{C.RST}          {C.DIM}HTML/JSON/PDF export{C.RST}       {C.BOLD}{C.WHT}│{C.RST}
   {C.BOLD}{C.WHT}│{C.RST}                                                              {C.BOLD}{C.WHT}│{C.RST}
   {C.BOLD}{C.WHT}│{C.RST}  {C.DIM}─── WINDOWS FORENSICS ───{C.RST}                                  {C.BOLD}{C.WHT}│{C.RST}
-  {C.BOLD}{C.WHT}│{C.RST}   {C.LIME}[12]{C.RST}  {C.WHT}ADS Scanner{C.RST}              {C.DIM}hidden NTFS streams{C.RST}        {C.BOLD}{C.WHT}│{C.RST}
-  {C.BOLD}{C.WHT}│{C.RST}   {C.GOLD}[13]{C.RST}  {C.WHT}Process Analyzer{C.RST}         {C.DIM}running process audit{C.RST}      {C.BOLD}{C.WHT}│{C.RST}
-  {C.BOLD}{C.WHT}│{C.RST}   {C.CYN}[14]{C.RST}  {C.WHT}Network Inspector{C.RST}        {C.DIM}active connections+PIDs{C.RST}    {C.BOLD}{C.WHT}│{C.RST}
-  {C.BOLD}{C.WHT}│{C.RST}   {C.RED}[15]{C.RST}  {C.WHT}Signature Verifier{C.RST}       {C.DIM}Authenticode check{C.RST}        {C.BOLD}{C.WHT}│{C.RST}
-  {C.BOLD}{C.WHT}│{C.RST}   {C.SKY}[16]{C.RST}  {C.WHT}Event Log Reader{C.RST}         {C.DIM}security/system events{C.RST}    {C.BOLD}{C.WHT}│{C.RST}
+  {C.BOLD}{C.WHT}│{C.RST}   {C.LIME}[13]{C.RST}  {C.WHT}ADS Scanner{C.RST}              {C.DIM}hidden NTFS streams{C.RST}        {C.BOLD}{C.WHT}│{C.RST}
+  {C.BOLD}{C.WHT}│{C.RST}   {C.GOLD}[14]{C.RST}  {C.WHT}Process Analyzer{C.RST}         {C.DIM}running process audit{C.RST}      {C.BOLD}{C.WHT}│{C.RST}
+  {C.BOLD}{C.WHT}│{C.RST}   {C.CYN}[15]{C.RST}  {C.WHT}Network Inspector{C.RST}        {C.DIM}active connections+PIDs{C.RST}    {C.BOLD}{C.WHT}│{C.RST}
+  {C.BOLD}{C.WHT}│{C.RST}   {C.RED}[16]{C.RST}  {C.WHT}Signature Verifier{C.RST}       {C.DIM}Authenticode check{C.RST}        {C.BOLD}{C.WHT}│{C.RST}
+  {C.BOLD}{C.WHT}│{C.RST}   {C.SKY}[17]{C.RST}  {C.WHT}Event Log Reader{C.RST}         {C.DIM}security/system events{C.RST}    {C.BOLD}{C.WHT}│{C.RST}
   {C.BOLD}{C.WHT}│{C.RST}                                                              {C.BOLD}{C.WHT}│{C.RST}
   {C.BOLD}{C.WHT}│{C.RST}   {C.GRY}[0]{C.RST}   {C.WHT}Exit{C.RST}                                                   {C.BOLD}{C.WHT}│{C.RST}
   {C.BOLD}{C.WHT}│{C.RST}                                                              {C.BOLD}{C.WHT}│{C.RST}
@@ -840,6 +842,72 @@ def run_vt_lookup(file_path):
     return result
 
 
+def run_emulation_analysis(file_path):
+    """Run Behavioral Emulation & Micro-Sandbox analysis."""
+    section_header("08", "BEHAVIORAL EMULATION  ·  MICRO-SANDBOX", "⚡")
+
+    engine_name = "Speakeasy (Unicorn x86/x64)" if SPEAKEASY_AVAILABLE else "Static Behavioral Tracer"
+    info(f"Target      : {C.WHT}{os.path.basename(file_path)}{C.RST}")
+    info(f"Engine      : {C.SKY}{engine_name}{C.RST}")
+    info(f"Isolation   : {C.GRN}100% In-Memory Sandbox (Host Protected){C.RST}")
+
+    result = spinner_task("Emulating CPU instructions and intercepting APIs...",
+                          emulate_binary, file_path, timeout=15)
+
+    if result.get("status") == "error":
+        fail(result.get("message", "Emulation failed."))
+        return None
+
+    score = result.get("behavioral_score", 0)
+    verdict = result.get("verdict", "UNKNOWN")
+    color = C.RED if result.get("verdict_color") == "RED" else C.ORANGE if result.get("verdict_color") == "ORANGE" else C.GRN
+
+    print(f"\n  {C.BOLD}{color}  ── BEHAVIORAL VERDICT: {verdict} ──{C.RST}")
+    table_row("Risk Score",      f"{color}{score}/100{C.RST}")
+    table_row("Engine Used",     result.get("engine", "N/A"))
+    table_row("Architecture",    result.get("arch", "N/A"))
+    table_row("Execution Time",  f"{result.get('execution_time', 0)}s")
+
+    # MITRE ATT&CK Techniques
+    mitre_techs = result.get("mitre_techniques", [])
+    if mitre_techs:
+        print(f"\n  {C.BOLD}{C.RED}  ── MITRE ATT&CK TECHNIQUES DETECTED ({len(mitre_techs)}) ──{C.RST}")
+        for t in mitre_techs:
+            apis_str = ", ".join(t.get("apis", []))[:50]
+            print(f"  {C.DIM}|{C.RST}  {C.RED}{C.BOLD}[{t['id']}]{C.RST} {C.WHT}{t['name']:<32}{C.RST} {C.DIM}-> {apis_str}{C.RST}")
+
+    # Intercepted APIs
+    api_events = result.get("api_events", [])
+    if api_events:
+        print(f"\n  {C.BOLD}{C.YEL}  ── INTERCEPTED WINDOWS APIS ({len(api_events)}) ──{C.RST}")
+        for ev in api_events[:20]:
+            sev = ev.get("severity", "INFO")
+            sev_color = C.RED if sev in ("CRITICAL", "HIGH") else C.YEL if sev == "MEDIUM" else C.SKY
+            args_str = " ".join(ev.get("args", []))[:45]
+            print(f"  {C.DIM}|{C.RST}  {sev_color}[{sev:<8}]{C.RST} {C.WHT}{ev.get('api'):<30}{C.RST} {C.GRY}{args_str}{C.RST}")
+        if len(api_events) > 20:
+            print(f"  {C.DIM}|{C.RST}  {C.DIM}... and {len(api_events) - 20} more intercepted calls{C.RST}")
+    else:
+        success("No suspicious Windows API calls intercepted during emulation.")
+
+    # Simulated Network Events
+    net_events = result.get("network_events", [])
+    if net_events:
+        print(f"\n  {C.BOLD}{C.RED}  ── SIMULATED C2 / NETWORK BEHAVIOR ({len(net_events)}) ──{C.RST}")
+        for n in net_events:
+            print(f"  {C.DIM}|{C.RST}  {C.RED}🌐 {n.get('type')}:{C.RST} {C.BOLD}{n.get('target')}{C.RST} {C.DIM}({n.get('details')}){C.RST}")
+
+    # Decrypted / Unpacked Payloads in Memory
+    unpacked = result.get("unpacked_payloads", [])
+    if unpacked:
+        print(f"\n  {C.BOLD}{C.PINK}  ── DECRYPTED IN-MEMORY PAYLOADS DUMPED ({len(unpacked)}) ──{C.RST}")
+        for p in unpacked:
+            dump_msg = f" -> {p.get('dumped_path')}" if p.get("dumped_path") else ""
+            print(f"  {C.DIM}|{C.RST}  {C.PINK}💾 {p.get('type')}:{C.RST} {C.WHT}{p.get('name')}{C.RST} {C.DIM}({p.get('size', 0):,} bytes){dump_msg}{C.RST}")
+
+    return result
+
+
 # ── Reporting ─────────────────────────────────────────────────
 
 def run_report_generation(analysis_data, file_path):
@@ -1271,7 +1339,7 @@ def main():
 
     while True:
         show_menu()
-        choice = prompt("Select option [0-16]: ")
+        choice = prompt("Select option [0-17]: ")
 
         if choice == "0":
             print()
@@ -1279,21 +1347,21 @@ def main():
             print()
             break
 
-        valid_choices = [str(i) for i in range(1, 17)]
+        valid_choices = [str(i) for i in range(1, 18)]
         if choice not in valid_choices:
-            warn("Invalid option. Please select 1-16 or 0 to exit.")
+            warn("Invalid option. Please select 1-17 or 0 to exit.")
             continue
 
         # Report generation uses stored data
-        if choice == "11":
+        if choice == "12":
             if not _last_analysis:
-                warn("No analysis data available. Run an analysis first (options 1-10).")
+                warn("No analysis data available. Run an analysis first (options 1-11).")
                 continue
             run_report_generation(_last_analysis, _last_analysis.get("_file_path", "report"))
             continue
 
         # System-wide modules — no file needed
-        if choice == "13":   # Process analyzer
+        if choice == "14":   # Process analyzer
             start = time.time()
             result = run_process_analysis()
             if result:
@@ -1301,7 +1369,7 @@ def main():
             print_footer(start)
             continue
 
-        if choice == "14":   # Network inspector
+        if choice == "15":   # Network inspector
             start = time.time()
             result = run_network_inspection()
             if result:
@@ -1309,7 +1377,7 @@ def main():
             print_footer(start)
             continue
 
-        if choice == "16":   # Event log reader
+        if choice == "17":   # Event log reader
             start = time.time()
             result = run_eventlog_reader()
             if result:
@@ -1376,6 +1444,9 @@ def main():
             vt_result = run_vt_lookup(file_path)
             if vt_result:
                 analysis_data["vt_lookup"] = vt_result
+            emu_result = run_emulation_analysis(file_path)
+            if emu_result:
+                analysis_data["emulation"] = emu_result
 
             # Show risk dashboard for full analysis
             show_risk_dashboard(analysis_data)
@@ -1400,12 +1471,17 @@ def main():
             if vt_result:
                 analysis_data["vt_lookup"] = vt_result
 
-        elif choice == "12":   # ADS Scanner
+        elif choice == "11":   # Emulation only
+            emu_result = run_emulation_analysis(file_path)
+            if emu_result:
+                analysis_data["emulation"] = emu_result
+
+        elif choice == "13":   # ADS Scanner
             ads_result = run_ads_scan(file_path)
             if ads_result:
                 analysis_data["ads_scan"] = ads_result
 
-        elif choice == "15":   # Signature verifier
+        elif choice == "16":   # Signature verifier
             sig_result = run_signature_verification(file_path)
             if sig_result:
                 analysis_data["signature"] = sig_result

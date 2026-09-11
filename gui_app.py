@@ -41,6 +41,7 @@ from network_inspector import (get_tcp_connections, get_udp_endpoints,
 from sig_verifier import verify_signature, SIG_VERIFIER_AVAILABLE
 from eventlog_reader import (read_forensic_events, get_log_summary,
                               EVENTLOG_AVAILABLE)
+from emulator import emulate_binary, SPEAKEASY_AVAILABLE
 
 
 # ══════════════════════════════════════════════════════════════
@@ -199,6 +200,7 @@ class BitWitnessApp(ctk.CTk):
             ("strings",     "📝  Strings",             None, "Extracts printable ASCII and Unicode strings to uncover URLs, IPs, or commands."),
             ("yara",        "🛡️  YARA Scan",           None, "Scans the file against a database of YARA signatures to identify known malware."),
             ("virustotal",  "🦠  VirusTotal",          None, "Queries the file hash against the VirusTotal API for community threat intelligence."),
+            ("emulator",    "⚡  Micro-Sandbox",       None, "Safely emulates binary execution in memory, intercepts Windows API calls, unpacks payloads, and detects C2/injection behaviors."),
             (None,          "── WINDOWS FORENSICS ──", "section", None),
             ("ads",         "🔍  ADS Scanner",         None, "Searches for hidden Alternate Data Streams within NTFS volumes."),
             ("processes",   "📊  Processes",           None, "Enumerates running system processes to monitor active behavioral anomalies."),
@@ -235,7 +237,7 @@ class BitWitnessApp(ctk.CTk):
         # Footer
         ctk.CTkFrame(self.sidebar, height=1, fg_color=BG_HOVER).pack(
             fill="x", padx=12, pady=4)
-        ctk.CTkLabel(self.sidebar, text="● v4.0.0 · By Rohit",
+        ctk.CTkLabel(self.sidebar, text="● v4.1.0 · By Rohit",
                      font=("Segoe UI", 10), text_color=TEXT_MUTED).pack(
             anchor="w", padx=16, pady=(4, 12))
 
@@ -274,7 +276,7 @@ class BitWitnessApp(ctk.CTk):
         # Stats
         stats_frame = ctk.CTkFrame(inner, fg_color="transparent")
         stats_frame.pack(side="right")
-        for label, val in [("Modules", "14"), ("YARA", str(get_rule_count()) if YARA_AVAILABLE else "N/A"),
+        for label, val in [("Modules", "15"), ("YARA", str(get_rule_count()) if YARA_AVAILABLE else "N/A"),
                            ("Sigs", str(len(SIGNATURES)))]:
             ctk.CTkLabel(stats_frame, text=f"{label}: ",
                          font=FONT_UI_SM, text_color=TEXT_MUTED).pack(side="left")
@@ -311,6 +313,7 @@ class BitWitnessApp(ctk.CTk):
             "strings":     self._panel_strings,
             "yara":        self._panel_yara,
             "virustotal":  self._panel_virustotal,
+            "emulator":    self._panel_emulator,
             "ads":         self._panel_ads,
             "processes":   self._panel_processes,
             "network":     self._panel_network,
@@ -617,6 +620,13 @@ class BitWitnessApp(ctk.CTk):
             if n_sus_apis > 0:
                 indicators.append({"severity": "MEDIUM", "type": "Suspicious Imports", "detail": f"Imports {n_sus_apis} potentially stealthy/malicious APIs."})
 
+            emu = self._analysis_data.get("emulation")
+            if emu:
+                for t in emu.get("mitre_techniques", []):
+                    indicators.append({"severity": "HIGH", "type": f"MITRE {t['id']}", "detail": f"{t['name']} observed in CPU micro-sandbox."})
+                if emu.get("unpacked_payloads"):
+                    indicators.append({"severity": "HIGH", "type": "Unpacked Payload", "detail": f"{len(emu['unpacked_payloads'])} decrypted in-memory payload(s) extracted from RAM."})
+
             if not indicators:
                 self._add_status(summary_card, "✅ No significant threat indicators found. File appears benign.", ACCENT_GREEN)
             else:
@@ -646,7 +656,8 @@ class BitWitnessApp(ctk.CTk):
         mod_frame.pack(fill="x", pady=8)
         modules = [
             ("pefile", PEFILE_AVAILABLE), ("yara-python", YARA_AVAILABLE),
-            ("ppdeep", SSDEEP_AVAILABLE), ("WinAPI: ADS", ADS_AVAILABLE),
+            ("ppdeep", SSDEEP_AVAILABLE), ("Speakeasy Emulator", SPEAKEASY_AVAILABLE),
+            ("WinAPI: ADS", ADS_AVAILABLE),
             ("WinAPI: Process", PROCESS_ANALYZER_AVAILABLE),
             ("WinAPI: Network", NETWORK_INSPECTOR_AVAILABLE)
         ]
@@ -1207,6 +1218,195 @@ class BitWitnessApp(ctk.CTk):
         self._run_threaded(lookup_hash, on_done, fp, api_key)
 
     # ══════════════════════════════════════════════════════════
+    #  PANEL: Behavioral Emulation & Micro-Sandbox
+    # ══════════════════════════════════════════════════════════
+    def _panel_emulator(self):
+        scroll = self._make_scrollable()
+        self._add_title(scroll, "⚡", "Micro-Sandbox & Emulation", "In-Memory CPU Execution & API Interception")
+
+        fp = self._get_file()
+        if not fp:
+            return
+
+        # Engine notice card
+        engine_card = self._add_card(scroll, "🛡️ Sandboxed CPU Emulation Environment")
+        engine_name = "Speakeasy (Unicorn x86/x64)" if SPEAKEASY_AVAILABLE else "Static Behavioral Tracer"
+        engine_desc = (
+            f"Active Engine: {engine_name}\n"
+            "• Zero Host Infection Risk — 100% isolated virtual memory and emulated Windows APIs.\n"
+            "• Intercepts Process Injection, Persistence (Run keys), C2 Network traffic, and File drops.\n"
+            "• Dynamic Unpacking: Automatically detects runtime decryption loops and extracts unpacked payloads from RAM."
+        )
+        ctk.CTkLabel(engine_card, text=engine_desc, font=FONT_UI_SM,
+                     text_color=TEXT_SECOND, justify="left").pack(anchor="w", padx=16, pady=(0, 10))
+
+        # Controls Card
+        ctrl_card = self._add_card(scroll, "⚙️ Emulation Execution Controls")
+        ctrl_frame = ctk.CTkFrame(ctrl_card, fg_color="transparent")
+        ctrl_frame.pack(fill="x", padx=16, pady=(4, 12))
+
+        ctk.CTkLabel(ctrl_frame, text="Timeout (sec):", font=FONT_UI_SM,
+                     text_color=TEXT_MUTED).pack(side="left", padx=(0, 6))
+        timeout_menu = ctk.CTkOptionMenu(ctrl_frame, values=["10", "15", "30", "60"],
+                                         width=80, fg_color=BG_ELEVATED,
+                                         button_color=BG_HOVER, button_hover_color=ACCENT_RED)
+        timeout_menu.pack(side="left", padx=(0, 16))
+        timeout_menu.set("15")
+
+        dump_mem_var = ctk.BooleanVar(value=True)
+        dump_check = ctk.CTkCheckBox(ctrl_frame, text="Extract Decrypted Payloads from RAM",
+                                     variable=dump_mem_var, font=FONT_UI_SM,
+                                     fg_color=ACCENT_RED, hover_color="#b30000")
+        dump_check.pack(side="left", padx=(0, 16))
+
+        run_btn = ctk.CTkButton(ctrl_frame, text="⚡ Run Emulation", font=FONT_UI_BOLD,
+                                fg_color=ACCENT_RED, hover_color="#b30000", width=140, height=32)
+        run_btn.pack(side="right")
+
+        # Container for results
+        results_container = ctk.CTkFrame(scroll, fg_color="transparent")
+        results_container.pack(fill="both", expand=True)
+
+        def display_results(result):
+            for w in results_container.winfo_children():
+                w.destroy()
+
+            if result.get("status") == "error":
+                self._add_status(results_container, f"Emulation Error: {result.get('message')}", ACCENT_RED)
+                return
+
+            self._analysis_data["emulation"] = result
+
+            # Metric Cards Row
+            score = result.get("behavioral_score", 0)
+            verdict = result.get("verdict", "UNKNOWN")
+            verdict_color = ACCENT_RED if result.get("verdict_color") == "RED" else ACCENT_ORANGE if result.get("verdict_color") == "ORANGE" else ACCENT_GREEN
+
+            metrics_frame = ctk.CTkFrame(results_container, fg_color="transparent")
+            metrics_frame.pack(fill="x", pady=(0, 12))
+
+            for col_idx in range(4):
+                metrics_frame.grid_columnconfigure(col_idx, weight=1)
+
+            # Card 1: Verdict
+            c1 = ctk.CTkFrame(metrics_frame, fg_color=BG_CARD, corner_radius=4,
+                              border_width=1, border_color=verdict_color)
+            c1.grid(row=0, column=0, sticky="ew", padx=(0, 6))
+            ctk.CTkLabel(c1, text="BEHAVIORAL VERDICT", font=("Segoe UI", 10), text_color=TEXT_MUTED).pack(anchor="w", padx=12, pady=(10, 2))
+            ctk.CTkLabel(c1, text=verdict.split("(")[0].strip(), font=FONT_HEADING, text_color=verdict_color).pack(anchor="w", padx=12, pady=(0, 10))
+
+            # Card 2: Score
+            c2 = ctk.CTkFrame(metrics_frame, fg_color=BG_CARD, corner_radius=4, border_width=1, border_color=BG_HOVER)
+            c2.grid(row=0, column=1, sticky="ew", padx=6)
+            ctk.CTkLabel(c2, text="RISK SCORE", font=("Segoe UI", 10), text_color=TEXT_MUTED).pack(anchor="w", padx=12, pady=(10, 2))
+            ctk.CTkLabel(c2, text=f"{score} / 100", font=FONT_HEADING, text_color=verdict_color).pack(anchor="w", padx=12, pady=(0, 10))
+
+            # Card 3: Engine
+            c3 = ctk.CTkFrame(metrics_frame, fg_color=BG_CARD, corner_radius=4, border_width=1, border_color=BG_HOVER)
+            c3.grid(row=0, column=2, sticky="ew", padx=6)
+            ctk.CTkLabel(c3, text="EMULATION ENGINE", font=("Segoe UI", 10), text_color=TEXT_MUTED).pack(anchor="w", padx=12, pady=(10, 2))
+            ctk.CTkLabel(c3, text=f"{result.get('arch')} · {result.get('execution_time')}s", font=FONT_HEADING, text_color=ACCENT_CYAN).pack(anchor="w", padx=12, pady=(0, 10))
+
+            # Card 4: MITRE hits
+            mitre_techs = result.get("mitre_techniques", [])
+            c4 = ctk.CTkFrame(metrics_frame, fg_color=BG_CARD, corner_radius=4, border_width=1, border_color=BG_HOVER)
+            c4.grid(row=0, column=3, sticky="ew", padx=(6, 0))
+            ctk.CTkLabel(c4, text="MITRE TECHNIQUES", font=("Segoe UI", 10), text_color=TEXT_MUTED).pack(anchor="w", padx=12, pady=(10, 2))
+            ctk.CTkLabel(c4, text=f"{len(mitre_techs)} Detected", font=FONT_HEADING, text_color=ACCENT_GOLD if mitre_techs else ACCENT_GREEN).pack(anchor="w", padx=12, pady=(0, 10))
+
+            # Tabview for details
+            tabview = ctk.CTkTabview(results_container, fg_color=BG_CARD,
+                                     segmented_button_fg_color=BG_ELEVATED,
+                                     segmented_button_selected_color=ACCENT_RED,
+                                     segmented_button_unselected_color=BG_HOVER,
+                                     corner_radius=4, height=450)
+            tabview.pack(fill="both", expand=True)
+
+            # Tab 1: Intercepted APIs
+            tab_apis = tabview.add("Intercepted APIs")
+            api_events = result.get("api_events", [])
+            if api_events:
+                ctk.CTkLabel(tab_apis, text=f"Intercepted {len(api_events)} Windows API calls during execution",
+                             font=FONT_UI_BOLD, text_color=TEXT_PRIMARY).pack(anchor="w", padx=12, pady=(8, 6))
+                apis_scroll = ctk.CTkScrollableFrame(tab_apis, fg_color="transparent", height=320)
+                apis_scroll.pack(fill="both", expand=True, padx=4, pady=4)
+                for ev in api_events:
+                    sev = ev.get("severity", "INFO")
+                    sev_col = ACCENT_RED if sev in ("CRITICAL", "HIGH") else ACCENT_ORANGE if sev == "MEDIUM" else ACCENT_CYAN
+                    row_f = ctk.CTkFrame(apis_scroll, fg_color=BG_ELEVATED, corner_radius=4)
+                    row_f.pack(fill="x", pady=2)
+                    ctk.CTkLabel(row_f, text=f"[{sev}]", font=("Consolas", 10, "bold"), text_color=sev_col, width=80).pack(side="left", padx=8)
+                    ctk.CTkLabel(row_f, text=ev.get("api"), font=FONT_MONO, text_color=TEXT_PRIMARY, width=220, anchor="w").pack(side="left", padx=4)
+                    args_text = " ".join(ev.get("args", []))[:70]
+                    ctk.CTkLabel(row_f, text=args_text, font=("Consolas", 10), text_color=TEXT_MUTED, anchor="w").pack(side="left", padx=8, fill="x", expand=True)
+            else:
+                self._add_status(tab_apis, "No API calls recorded during emulation.", TEXT_MUTED)
+
+            # Tab 2: MITRE ATT&CK
+            tab_mitre = tabview.add("MITRE ATT&CK")
+            if mitre_techs:
+                for t in mitre_techs:
+                    m_card = ctk.CTkFrame(tab_mitre, fg_color=BG_ELEVATED, corner_radius=4)
+                    m_card.pack(fill="x", padx=8, pady=4)
+                    ctk.CTkLabel(m_card, text=f"[{t['id']}]  {t['name']}", font=FONT_UI_BOLD, text_color=ACCENT_RED).pack(anchor="w", padx=12, pady=(6, 2))
+                    apis_joined = ", ".join(t.get("apis", []))
+                    ctk.CTkLabel(m_card, text=f"Triggering APIs: {apis_joined}", font=FONT_MONO_SM, text_color=TEXT_SECOND).pack(anchor="w", padx=12, pady=(0, 6))
+            else:
+                self._add_status(tab_mitre, "No suspicious MITRE ATT&CK techniques observed.", ACCENT_GREEN)
+
+            # Tab 3: Network & Persistence
+            tab_net = tabview.add("Network & IOCs")
+            net_evs = result.get("network_events", [])
+            reg_evs = result.get("registry_events", [])
+            if net_evs or reg_evs:
+                if net_evs:
+                    ctk.CTkLabel(tab_net, text="🌐 Simulated Network C2 Connections", font=FONT_UI_BOLD, text_color=ACCENT_RED).pack(anchor="w", padx=12, pady=(6, 2))
+                    for n in net_evs:
+                        self._add_row(tab_net, n.get("type"), f"{n.get('target')} ({n.get('details')})", ACCENT_CYAN)
+                if reg_evs:
+                    ctk.CTkLabel(tab_net, text="🔑 Registry Operations", font=FONT_UI_BOLD, text_color=ACCENT_GOLD).pack(anchor="w", padx=12, pady=(12, 2))
+                    for r in reg_evs[:10]:
+                        self._add_row(tab_net, r.get("action"), f"{r.get('path')} \\ {r.get('value')} -> {r.get('data')}")
+            else:
+                self._add_status(tab_net, "No external network connections or registry persistence attempts observed.", ACCENT_GREEN)
+
+            # Tab 4: Decrypted In-Memory Payloads
+            tab_payloads = tabview.add("Decrypted Payloads")
+            payloads = result.get("unpacked_payloads", [])
+            if payloads:
+                ctk.CTkLabel(tab_payloads, text=f"💾 {len(payloads)} In-Memory Buffer(s) Extracted", font=FONT_UI_BOLD, text_color=ACCENT_RED).pack(anchor="w", padx=12, pady=(8, 4))
+                for p in payloads:
+                    p_card = ctk.CTkFrame(tab_payloads, fg_color=BG_ELEVATED, corner_radius=4)
+                    p_card.pack(fill="x", padx=8, pady=4)
+                    ctk.CTkLabel(p_card, text=f"Payload: {p.get('name')}  ({p.get('size', 0):,} bytes)  Type: {p.get('type')}", font=FONT_UI_BOLD, text_color=TEXT_PRIMARY).pack(anchor="w", padx=12, pady=(6, 2))
+                    if p.get("dumped_path"):
+                        ctk.CTkLabel(p_card, text=f"Dumped to: {p.get('dumped_path')}", font=FONT_MONO_SM, text_color=ACCENT_GREEN).pack(anchor="w", padx=12, pady=(0, 6))
+            else:
+                self._add_status(tab_payloads, "No decrypted or unpacked memory buffers detected.", TEXT_MUTED)
+
+        def on_run():
+            run_btn.configure(state="disabled", text="⏳ Emulating...")
+            t_sec = int(timeout_menu.get())
+            d_mem = dump_mem_var.get()
+            loading = self._add_loading(results_container, "Emulating binary in CPU micro-sandbox...")
+
+            def worker():
+                return emulate_binary(fp, timeout=t_sec, dump_memory=d_mem)
+
+            def on_done(res):
+                loading.destroy()
+                run_btn.configure(state="normal", text="⚡ Run Emulation")
+                display_results(res)
+
+            self._run_threaded(worker, on_done)
+
+        run_btn.configure(command=on_run)
+
+        # If already analyzed in full analysis
+        if "emulation" in self._analysis_data:
+            display_results(self._analysis_data["emulation"])
+
+    # ══════════════════════════════════════════════════════════
     #  PANEL: ADS Scanner
     # ══════════════════════════════════════════════════════════
     def _panel_ads(self):
@@ -1485,7 +1685,7 @@ class BitWitnessApp(ctk.CTk):
 
         def run_all():
             data = self._analysis_data
-            total = 7
+            total = 8
 
             update_progress(1, total, "Computing file hashes (MD5, SHA-256...)")
             data["hashes"] = get_all_hashes(fp)
@@ -1511,6 +1711,10 @@ class BitWitnessApp(ctk.CTk):
 
             update_progress(7, total, "Querying VirusTotal...")
             data["vt"] = lookup_hash(fp)
+
+            update_progress(8, total, "Behavioral Emulation & Micro-Sandbox...")
+            if PEFILE_AVAILABLE and is_pe_file(fp):
+                data["emulation"] = emulate_binary(fp, timeout=10)
 
             return data
 
